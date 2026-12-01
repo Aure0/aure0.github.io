@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interface de consultation de l'archive de films vilibazmio (Google Sheets).">
+<title>vilibazmio — Archive de films</title>
+<style>
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --border: #262b36;
+  --text: #e6e9ef;
+  --muted: #9aa3b2;
+  --accent: #e8b23a;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+header { padding: 22px 24px 6px; }
+h1 { margin: 0; font-size: 22px; font-weight: 650; }
+h1 span { color: var(--muted); font-weight: 400; }
+.src { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+a { color: var(--accent); }
+button {
+  background: #232936;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+button:hover { border-color: var(--accent); }
+.notice {
+  margin: 12px 24px 0;
+  padding: 10px 14px;
+  background: #3a2f14;
+  border: 1px solid #6b5a1e;
+  border-radius: 8px;
+  color: #f0d489;
+  font-size: 13px;
+}
+.status { margin: 18px 24px; color: var(--muted); }
+.error {
+  margin: 12px 24px;
+  padding: 12px 14px;
+  background: #3a1a1a;
+  border: 1px solid #6e2f2f;
+  border-radius: 8px;
+  color: #f0b8b8;
+  font-size: 13px;
+}
+.error input { color: var(--text); }
+#toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 24px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#toolbar input, #toolbar select {
+  background: #0d1016;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+#search { flex: 1 1 240px; min-width: 180px; }
+#toolbar label {
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#toolbar label input { width: 88px; }
+#stats { margin: 0 24px 10px; color: var(--muted); font-size: 13px; }
+.tablewrap {
+  margin: 0 24px 24px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th {
+  position: sticky;
+  top: 0;
+  background: #1d222c;
+  text-align: left;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+thead th:hover, thead th.sorted { color: var(--accent); }
+tbody td { padding: 8px 12px; border-bottom: 1px solid #1c212b; vertical-align: top; }
+tbody tr:nth-child(even) { background: #141821; }
+tbody tr:hover { background: #1a2029; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.name { font-weight: 550; }
+td a { text-decoration: none; word-break: break-all; }
+td a:hover { text-decoration: underline; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.badge.yes { background: #14351f; color: #7ed9a7; }
+.badge.no { background: #3a2020; color: #e59a9a; }
+footer { margin: 0 24px 26px; color: var(--muted); font-size: 12px; }
+@media (max-width: 640px) {
+  header, .notice, .status, .error, #toolbar, #stats, .tablewrap, footer { margin-left: 12px; margin-right: 12px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 vilibazmio <span>— archive de films</span></h1>
+  <p class="src">
+    Source : <a class="sheetlink" href="#" target="_blank" rel="noopener">feuille Google Sheets</a>
+    (lecture seule) · <button id="reloadBtn" type="button">Recharger</button>
+  </p>
+</header>
+
+<div id="notice" class="notice" hidden></div>
+<p id="status" class="status">Chargement de la feuille Google Sheets…</p>
+
+<div id="error" class="error" hidden>
+  <p><strong>Impossible de charger la feuille en ligne.</strong> Vérifiez votre connexion, ou chargez un export CSV de la feuille :</p>
+  <p><input type="file" id="csvFile" accept=".csv,text/csv"> <button id="reloadBtn2" type="button">Réessayer en ligne</button></p>
+</div>
+
+<div id="toolbar" hidden>
+  <input id="search" type="search" placeholder="Rechercher un film, un réalisateur…" aria-label="Recherche">
+  <select id="subsFilter" aria-label="Filtrer les sous-titres">
+    <option value="all">Tous les sous-titres</option>
+    <option value="yes">Avec sous-titres EN</option>
+    <option value="no">Sans sous-titres EN</option>
+  </select>
+  <label>Année min <input id="yearMin" type="number" min="1800" max="2100" placeholder="ex. 1950"></label>
+  <label>Année max <input id="yearMax" type="number" min="1800" max="2100" placeholder="ex. 2000"></label>
+  <button id="resetBtn" type="button">Réinitialiser</button>
+  <button id="exportBtn" type="button">Exporter CSV</button>
+</div>
+
+<p id="stats" hidden></p>
+
+<div id="tablewrap" class="tablewrap" hidden>
+  <table>
+    <thead><tr id="headRow"></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<footer>
+  Données chargées en direct depuis Google Sheets · <a class="sheetlink" href="#" target="_blank" rel="noopener">ouvrir la feuille</a>
+  · chargées le <span id="loadedAt">—</span>
+</footer>
+
+<noscript><p style="margin:24px">Cette page nécessite JavaScript pour lire la feuille Google Sheets.</p></noscript>
+
+<script>
+const SHEET_ID = '1feZ2FLcP7QGUhzy6pgrwyhSBDViXHk5h';
+const SHEET_GID = '0';
+const SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit';
+const GVIZ_URL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:json;responseHandler:__vilibazmioCb&gid=' + SHEET_GID;
+const CSV_URL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/export?format=csv&gid=' + SHEET_GID;
+
+const COLS = [
+  { key: 'name',     label: 'Film',           type: 'text' },
+  { key: 'director', label: 'Réalisateur(s)', type: 'text' },
+  { key: 'year',     label: 'Année',          type: 'num'  },
+  { key: 'size',     label: 'Taille (Go)',    type: 'num'  },
+  { key: 'subs',     label: 'Sous-titres EN', type: 'text' },
+  { key: 'link',     label: 'Archive.org',    type: 'link' }
+];
+
+let films = [];
+let noticeText = '';
+let sortState = { key: 'name', dir: 1 };
+
+function clean(v) { return (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim(); }
+function stripWs(v) { return (v == null ? '' : String(v)).replace(/\s+/g, ''); }
+function norm(v) { return clean(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function toNum(v) { const n = parseFloat(stripWs(v).replace(',', '.')); return isNaN(n) ? null : n; }
+function toYear(v) { const n = parseInt(stripWs(v), 10); return isNaN(n) ? null : n; }
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (ch !== '\r') field += ch;
+  }
+  if (field !== '' || row.length > 0) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+function parseGviz(resp) {
+  if (!resp || resp.status !== 'ok' || !resp.table) {
+    const msg = resp && resp.errors ? resp.errors.map(e => e.detailed_message || e.message).join(' ; ') : 'réponse invalide';
+    throw new Error(msg);
+  }
+  const t = resp.table;
+  const rows = [];
+  const labels = (t.cols || []).map(c => c.label || '');
+  if (labels.some(l => l)) rows.push(labels);
+  for (const r of (t.rows || [])) rows.push((r.c || []).map(c => (c && c.v != null) ? c.v : null));
+  return rows;
+}
+
+function rowsToFilms(rows) {
+  let headerIdx = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const v = norm(rows[i] && rows[i][0]);
+    if (v === 'film name' || v === 'film' || v === 'titre') { headerIdx = i; break; }
+  }
+  let notice = '';
+  let start = 0;
+  if (headerIdx >= 0) {
+    start = headerIdx + 1;
+    for (let i = 0; i < headerIdx; i++) {
+      const t = clean(rows[i] && rows[i][0]);
+      if (t) notice = notice ? notice + ' ' + t : t;
+    }
+  }
+  const idx = { name: 0, director: 1, year: 2, size: 3, subs: 4, link: 5 };
+  if (headerIdx >= 0) {
+    const h = rows[headerIdx].map(clean);
+    const find = re => { const i = h.findIndex(x => re.test(norm(x))); return i >= 0 ? i : -1; };
+    const m = {
+      name: find(/film|titre|title|name/),
+      director: find(/director|realisateur/),
+      year: find(/year|annee/),
+      size: find(/size|taille|gb|go/),
+      subs: find(/subs|sous.?titres/),
+      link: find(/link|archive|lien|url/)
+    };
+    for (const k in idx) if (m[k] >= 0) idx[k] = m[k];
+  }
+  const out = [];
+  for (let i = start; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const name = clean(r[idx.name]);
+    const link = stripWs(r[idx.link]);
+    if (!name && !link && !clean(r[idx.director])) continue;
+    out.push({
+      name: name,
+      director: clean(r[idx.director]),
+      year: toYear(r[idx.year]),
+      size: toNum(r[idx.size]),
+      subs: norm(r[idx.subs]),
+      link: link
+    });
+  }
+  return { notice: notice, films: out };
+}
+
+function applyFilters(list, q, subs, yMin, yMax) {
+  const needle = norm(q);
+  return list.filter(f => {
+    if (needle && norm(f.name + ' ' + f.director).indexOf(needle) === -1) return false;
+    if (subs === 'yes' && f.subs !== 'yes') return false;
+    if (subs === 'no' && f.subs === 'yes') return false;
+    if (yMin != null && (f.year == null || f.year < yMin)) return false;
+    if (yMax != null && (f.year == null || f.year > yMax)) return false;
+    return true;
+  });
+}
+
+function sortFilms(list, st) {
+  const col = COLS.find(c => c.key === st.key) || COLS[0];
+  const arr = list.slice();
+  arr.sort((a, b) => {
+    let va = a[st.key], vb = b[st.key];
+    if (col.type === 'num') {
+      va = va == null ? -Infinity : va;
+      vb = vb == null ? -Infinity : vb;
+      return (va - vb) * st.dir;
+    }
+    va = va == null ? '' : String(va);
+    vb = vb == null ? '' : String(vb);
+    return va.localeCompare(vb, 'fr') * st.dir;
+  });
+  return arr;
+}
+
+function toCSV(list) {
+  const esc = v => {
+    v = v == null ? '' : String(v);
+    return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
+  const lines = [COLS.map(c => c.label).join(',')];
+  for (const f of list) {
+    lines.push([f.name, f.director, f.year == null ? '' : f.year, f.size == null ? '' : f.size, f.subs, f.link].map(esc).join(','));
+  }
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+function loadJsonp() {
+  return new Promise((resolve, reject) => {
+    const cb = '__vilibazmioCb';
+    const script = document.createElement('script');
+    const timer = setTimeout(() => { done(); reject(new Error('délai dépassé')); }, 20000);
+    function done() {
+      clearTimeout(timer);
+      window[cb] = undefined;
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+    window[cb] = resp => { done(); try { resolve(parseGviz(resp)); } catch (e) { reject(e); } };
+    script.onerror = () => { done(); reject(new Error('erreur réseau')); };
+    script.src = GVIZ_URL + '&_=' + Date.now();
+    document.head.appendChild(script);
+  });
+}
+
+async function loadCsvViaFetch() {
+  const res = await fetch(CSV_URL + '&_=' + Date.now());
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return parseCSV(await res.text());
+}
+
+function $(id) { return document.getElementById(id); }
+
+function parseYearInput(v) {
+  if (v === '') return null;
+  const n = parseInt(v, 10);
+  return isNaN(n) ? null : n;
+}
+
+function currentFilters() {
+  return {
+    q: $('search').value,
+    subs: $('subsFilter').value,
+    yMin: parseYearInput($('yearMin').value),
+    yMax: parseYearInput($('yearMax').value)
+  };
+}
+
+function textTd(v, cls) {
+  const td = document.createElement('td');
+  if (cls) td.className = cls;
+  td.textContent = v;
+  return td;
+}
+
+function filmRow(f) {
+  const tr = document.createElement('tr');
+  tr.appendChild(textTd(f.name, 'name'));
+  tr.appendChild(textTd(f.director));
+  const y = document.createElement('td');
+  y.className = 'num';
+  y.textContent = f.year == null ? '' : f.year;
+  tr.appendChild(y);
+  const s = document.createElement('td');
+  s.className = 'num';
+  s.textContent = f.size == null ? '' : f.size.toFixed(2);
+  tr.appendChild(s);
+  const sub = document.createElement('td');
+  if (f.subs === 'yes') {
+    const b = document.createElement('span');
+    b.className = 'badge yes';
+    b.textContent = 'oui';
+    sub.appendChild(b);
+  } else if (f.subs) {
+    const b = document.createElement('span');
+    b.className = 'badge no';
+    b.textContent = f.subs;
+    sub.appendChild(b);
+  } else sub.textContent = '—';
+  tr.appendChild(sub);
+  const l = document.createElement('td');
+  if (/^https?:\/\//i.test(f.link)) {
+    const a = document.createElement('a');
+    a.href = f.link;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    let label = f.link.replace(/^https?:\/\//i, '');
+    if (label.length > 46) label = label.slice(0, 43) + '…';
+    a.textContent = label;
+    a.title = f.link;
+    l.appendChild(a);
+  } else l.textContent = f.link;
+  tr.appendChild(l);
+  return tr;
+}
+
+function buildHead() {
+  const tr = $('headRow');
+  tr.textContent = '';
+  for (const c of COLS) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.dataset.key = c.key;
+    th.addEventListener('click', () => {
+      if (sortState.key === c.key) sortState.dir = -sortState.dir;
+      else sortState = { key: c.key, dir: 1 };
+      render();
+    });
+    tr.appendChild(th);
+  }
+  updateHead();
+}
+
+function updateHead() {
+  for (const th of $('headRow').children) {
+    const c = COLS.find(x => x.key === th.dataset.key);
+    th.textContent = c.label + (sortState.key === c.key ? (sortState.dir === 1 ? ' ▲' : ' ▼') : '');
+    th.classList.toggle('sorted', sortState.key === c.key);
+  }
+}
+
+function render() {
+  const f = currentFilters();
+  const list = sortFilms(applyFilters(films, f.q, f.subs, f.yMin, f.yMax), sortState);
+  const totalSize = list.reduce((a, x) => a + (x.size || 0), 0);
+  const withSubs = list.filter(x => x.subs === 'yes').length;
+  $('stats').textContent = list.length + ' film(s) affiché(s) sur ' + films.length +
+    ' · ' + totalSize.toFixed(1) + ' Go au total · ' + withSubs + ' avec sous-titres EN';
+  updateHead();
+  const tb = $('tbody');
+  tb.textContent = '';
+  for (const film of list) tb.appendChild(filmRow(film));
+}
+
+function applyRows(rows) {
+  const parsed = rowsToFilms(rows);
+  films = parsed.films;
+  noticeText = parsed.notice;
+  const n = $('notice');
+  if (noticeText) { n.textContent = noticeText; n.hidden = false; } else n.hidden = true;
+  $('status').hidden = true;
+  $('error').hidden = true;
+  $('toolbar').hidden = false;
+  $('stats').hidden = false;
+  $('tablewrap').hidden = false;
+  $('loadedAt').textContent = new Date().toLocaleString('fr-FR');
+  buildHead();
+  render();
+}
+
+function showError() {
+  $('status').hidden = true;
+  $('error').hidden = false;
+}
+
+async function load() {
+  $('error').hidden = true;
+  $('status').hidden = false;
+  $('status').textContent = 'Chargement de la feuille Google Sheets…';
+  let rows;
+  try {
+    rows = await loadJsonp();
+  } catch (e1) {
+    try {
+      rows = await loadCsvViaFetch();
+    } catch (e2) {
+      showError();
+      return;
+    }
+  }
+  applyRows(rows);
+}
+
+function init() {
+  document.querySelectorAll('.sheetlink').forEach(a => { a.href = SHEET_URL; });
+  $('reloadBtn').addEventListener('click', load);
+  $('reloadBtn2').addEventListener('click', load);
+  $('resetBtn').addEventListener('click', () => {
+    $('search').value = '';
+    $('subsFilter').value = 'all';
+    $('yearMin').value = '';
+    $('yearMax').value = '';
+    sortState = { key: 'name', dir: 1 };
+    render();
+  });
+  $('exportBtn').addEventListener('click', () => {
+    const f = currentFilters();
+    const list = sortFilms(applyFilters(films, f.q, f.subs, f.yMin, f.yMax), sortState);
+    const blob = new Blob([toCSV(list)], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'vilibazmio-films.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  $('search').addEventListener('input', render);
+  $('subsFilter').addEventListener('change', render);
+  $('yearMin').addEventListener('input', render);
+  $('yearMax').addEventListener('input', render);
+  $('csvFile').addEventListener('change', ev => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try { applyRows(parseCSV(String(reader.result))); }
+      catch (e) { showError(); }
+    };
+    reader.readAsText(file);
+  });
+  load();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') init();
+</script>
+</body>
+</html>
